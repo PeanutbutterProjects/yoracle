@@ -272,6 +272,10 @@ body:not(.shownumbers) .ydsrc { display: none; }
 .ybreak { margin-top: 6px; font-size: 17px; }
 .ybreak h4 { margin-top: 4px; }
 .ybreak .ydline span:first-child { overflow-wrap: anywhere; }
+/* 25 Dec 2026: the same rows by kind, above the list (legal or professional) */
+.ykinds { margin-top: 6px; font-size: 17px; }
+.ykinds h4 { margin-top: 4px; }
+.ykinds .ydline span:first-child { overflow-wrap: anywhere; }
 .ystmt tr.ycostline .yinfo { width: 22px; height: 22px; font-size: 13px; }
 .card.yyecard { padding: 4px 14px 8px; font-size: 18px; }
 .yyecard .ydline:first-child { border-top: none; }
@@ -796,7 +800,7 @@ var COL = {
   em: { received: 'Received', from: 'From', subject: 'Subject', lines: 'Opening lines', building: 'Building', kind: 'Kind', id: 'Message ID', reviewed: 'Reviewed', added: 'Added on' },
   nt: { date: 'Date', topic: 'Topic', partnership: 'Partnership', building: 'Building', unit: 'Unit', note: 'Note', by: 'Written by' },
   /* v14 (24 Dec 2026): what each P&L line is made of, and every partner's year-end payment */
-  cd: { partnership: 'Partnership', line: 'P&L line', paidTo: 'Paid to', checked: 'Checked' },   /* plus one column per month, headed yyyy-MM */
+  cd: { partnership: 'Partnership', line: 'P&L line', paidTo: 'Paid to', kind: 'Kind', checked: 'Checked' },   /* plus one column per month, headed yyyy-MM; Kind added 25 Dec 2026 */
   ye: { year: 'Business year', partnership: 'Partnership', partner: 'Partner', gp: 'General partner', share: 'Share %', amount: 'Distribution', withheld: 'Withheld', after: 'After withholding', mom: 'Mom', rate: 'Payout rate', net: 'Net income for the year', date: 'Sheet date', note: 'Note', source: 'Source', checked: 'Checked' },
   /* Values used in the Sheet's Notes → Topic column */
   topicMoney: 'Your money',
@@ -2194,6 +2198,10 @@ var YS = {
   brMissing: function (ms) { return 'Not broken down yet: ' + ms + '.'; },
   brSource: function (n) { return 'From the office’s general ledgers, ' + n + (n === 1 ? ' month' : ' months') + ', read line by line.'; },
   brNoName: 'No name in the ledger',
+  /* Legal or professional (25 Dec 2026): the same rows added up by the book's Kind column */
+  brKindHead: function (per) { return 'By kind, ' + per; },
+  brKindNone: 'Not sorted yet',
+  brKindMatched: 'Amounts the office moved into this line from Accounting Services are sorted by matching each one to a ledger payment of the same amount.',
   /* Year-end payments (24 Dec 2026, v14) */
   yeHead: 'Year-end payments',
   yeColYear: 'Year',
@@ -2637,7 +2645,7 @@ function toggleBox(el, key) {
    Words: the book's Notes tab, Topic "Info", Building = the line's key (for an other-cost line, its "Other cost: ..." column name).
    Figures: the book's "Cost detail" tab, one row per month, partnership, line and payee, taken from the office's general ledgers and
    adding to the Monthly reports figure to the cent; a "Difference: ..." row carries any amount the office's statement and its ledger
-   put on different lines. The data piece gives payees' names only to the accounts I'Ling chose; others get general words instead.
+   put on different lines. The data piece gives payees' names only to the accounts named in its own settings; others get general words instead.
    The total lines (money in, money out, all other costs) are broken down from the Monthly reports figures themselves. */
 var LINE_COL = { rent: 'rent', mini: 'mini', other: 'other', repairs: 'repairs', fees: 'fees', office: 'officeRent' };
 var BREAK_TOP = 12;
@@ -2695,7 +2703,29 @@ function breakdownHtml(p, months, info) {
   h += line === total ? '<p class="ydnote soft">' + esc(YS.brMatches) + '</p>' : '<p class="warn">' + esc(YS.brGap(moneyExact(line / 100), moneyExact(total / 100))) + '</p>';
   if (missing.length) h += '<p class="ydnote soft">' + esc(YS.brMissing(missing.slice().sort().map(shortMonthYear).join(', '))) + '</p>';
   h += '<p class="src">' + esc(YS.brSource(covered.length)) + nc(rows) + '</p>';
-  return '<div class="ydrill ybreak">' + h + '</div>';
+  return kindsHtml(rows, covered) + '<div class="ydrill ybreak">' + h + '</div>';
+}
+/* Legal or professional (25 Dec 2026): when a line's rows carry the book's Kind, the box first
+   adds the same rows up by kind, for the same months. A row with no kind on such a line shows as "Not sorted yet"; a kind that adds
+   to nothing is left out. The note shows when a "Difference:" row was given a kind, as that kind comes from matching amounts. */
+function kindsHtml(rows, covered) {
+  if (!rows.some(function (r) { return !isBlank(r[COL.cd.kind]); })) return '';
+  var by = {}, order = [], matched = false;
+  rows.forEach(function (r) {
+    var c = 0; covered.forEach(function (k) { if (!isBlank(r[k])) c += Math.round(num(r[k]) * 100); });
+    if (!c) return;
+    var k = txt(r[COL.cd.kind]) || YS.brKindNone;
+    if (!(k in by)) { by[k] = 0; order.push(k); }
+    by[k] += c;
+    if (!isBlank(r[COL.cd.kind]) && txt(r[COL.cd.paidTo]).indexOf(YS.brDiffPrefix) === 0) matched = true;
+  });
+  var ks = order.filter(function (k) { return by[k] !== 0; }).sort(function (a, b) { return Math.abs(by[b]) - Math.abs(by[a]); });
+  if (!ks.length) return '';
+  var t = ks.reduce(function (a, k) { return a + by[k]; }, 0), h = '<h4>' + esc(YS.brKindHead(periodLabel(covered))) + '</h4>';
+  ks.forEach(function (k) { h += drillLine(esc(k), exactC(by[k]), esc(YS.brShare(shareOf(by[k], t)))); });
+  h += drillLine(esc(YS.brTotal), exactC(t), '', 'ydtotal');
+  if (matched) h += '<p class="ydnote soft">' + esc(YS.brKindMatched) + '</p>';
+  return '<div class="ydrill ykinds">' + h + '</div>';
 }
 function infoBoxHtml(p, months, info) { var t = infoText(info); return (t ? '<div class="yinfobox">' + esc(t) + '</div>' : '') + breakdownHtml(p, months, info); }
 
@@ -2861,7 +2891,7 @@ screens.yearend = function () {
 function durationSince(s) { var a = dayNo(s), now = dayNo(BOOK.today); if (a === null || a > now) return ''; var m = Math.round((now - a) / 30.44), y = Math.floor(m / 12); m = m % 12; return 'about ' + (y ? y + (y === 1 ? ' year' : ' years') : '') + (y && m ? ' ' : '') + (m || !y ? m + (m === 1 ? ' month' : ' months') : ''); }
 function timeOnLease(r) { return durationSince(r[COL.rr.leaseStarts]); }
 /* The oldest unpaid charge comes from the newest itemised statements in the book (Rent roll column 'Oldest unpaid charge', on that month's rows).
-   Those statements can be older than the newest rent roll, so every place that shows it also shows the note YS.oldestNote (her words, 9 Nov 2026). */
+   Those statements can be older than the newest rent roll, so every place that shows it also shows the note YS.oldestNote (asked for on 9 Nov 2026). */
 var stmtMemo = { book: null, month: '' };
 function statementMonth() { if (stmtMemo.book !== BOOK) { var m = ''; BOOK.rentRoll.forEach(function (r) { if (txt(r[COL.rr.oldest])) { var k = monthKey(r[COL.rr.month]); if (k > m) m = k; } }); stmtMemo = { book: BOOK, month: m }; } return stmtMemo.month; }
 function oldestFor(b, u) {
