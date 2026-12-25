@@ -268,6 +268,15 @@ body:not(.shownumbers) .ydsrc { display: none; }
 .ycost .ydchev { margin-left: 4px; }
 .ystmt tr.ycostline td { font-size: 15px; color: var(--softText); padding-top: 5px; padding-bottom: 5px; }
 .ystmt tr.ycostline td:first-child { padding-left: 14px; }
+/* v14 (24 Dec 2026): what a P&L line is made of; every partner's year-end payment */
+.ybreak { margin-top: 6px; font-size: 17px; }
+.ybreak h4 { margin-top: 4px; }
+.ybreak .ydline span:first-child { overflow-wrap: anywhere; }
+.ystmt tr.ycostline .yinfo { width: 22px; height: 22px; font-size: 13px; }
+.card.yyecard { padding: 4px 14px 8px; font-size: 18px; }
+.yyecard .ydline:first-child { border-top: none; }
+.ymomline { background: var(--hubBg); margin: 0 -8px; padding: 8px; border-radius: 6px; }
+.ytag { display: inline-block; margin-left: 4px; padding: 1px 6px; font-size: 12px; font-weight: 700; border-radius: 6px; background: var(--hubBg); color: var(--accentText); vertical-align: 2px; }
 /* Settings: "Show the numbers" On/Off switch */
 .ytog[aria-checked="false"] .yoff, .ytog[aria-checked="true"] .yon { background: var(--accent); color: var(--onAccent); }
 .ynum span { font-size: 13px; font-weight: 700; }
@@ -786,6 +795,9 @@ var COL = {
   pp: { name: 'Name', role: 'Role', worksFor: 'Works for', what: 'What they do', buildings: 'Buildings', phone: 'Phone', email: 'Email', since: 'Since', note: 'Note' },
   em: { received: 'Received', from: 'From', subject: 'Subject', lines: 'Opening lines', building: 'Building', kind: 'Kind', id: 'Message ID', reviewed: 'Reviewed', added: 'Added on' },
   nt: { date: 'Date', topic: 'Topic', partnership: 'Partnership', building: 'Building', unit: 'Unit', note: 'Note', by: 'Written by' },
+  /* v14 (24 Dec 2026): what each P&L line is made of, and every partner's year-end payment */
+  cd: { partnership: 'Partnership', line: 'P&L line', paidTo: 'Paid to', checked: 'Checked' },   /* plus one column per month, headed yyyy-MM */
+  ye: { year: 'Business year', partnership: 'Partnership', partner: 'Partner', gp: 'General partner', share: 'Share %', amount: 'Distribution', withheld: 'Withheld', after: 'After withholding', mom: 'Mom', rate: 'Payout rate', net: 'Net income for the year', date: 'Sheet date', note: 'Note', source: 'Source', checked: 'Checked' },
   /* Values used in the Sheet's Notes → Topic column */
   topicMoney: 'Your money',
   topicBank: 'Money in the bank',
@@ -2034,7 +2046,7 @@ function applyColours() { initTheme(); }
 var refreshing = false;
 function setBook(book) {
   BOOK = book;
-  ['partnerships', 'buildings', 'payments', 'rentRoll', 'leases', 'miniStorage', 'repairs', 'projects', 'reports', 'bank', 'insurance', 'history', 'historyDetail', 'people', 'emails', 'notes'].forEach(function (k) { if (!Array.isArray(BOOK[k])) BOOK[k] = []; });
+  ['partnerships', 'buildings', 'payments', 'rentRoll', 'leases', 'miniStorage', 'repairs', 'projects', 'reports', 'bank', 'insurance', 'history', 'historyDetail', 'people', 'emails', 'notes', 'costDetail', 'yearEnd'].forEach(function (k) { if (!Array.isArray(BOOK[k])) BOOK[k] = []; });
   BOOK.settings = BOOK.settings || {};
 }
 
@@ -2062,6 +2074,7 @@ function start(book, errorText) {
     if (act === 'ek') { state.emailKind = arg; render(true); return; }
     if (act === 'theme') { toggleTheme(); return; }
     if (act === 'tf') { state.tenantFilter = arg; render(true); return; }
+    if (act === 'ye') { state.yeYear = arg; render(true); return; }
     if (act === 'refresh') { refreshBook(); return; }
   });
   try { if ('scrollRestoration' in window.history) window.history.scrollRestoration = 'manual'; } catch (e) { /* older browsers */ }
@@ -2166,6 +2179,39 @@ var YS = {
   stGap: function (m, d) { return 'Check: for ' + m + ', money in minus money out differs from the report’s result by ' + d + '.'; },
   stNeg: function (m) { return 'Check: for ' + m + ', the costs listed are more than money out.'; },
   stUnchecked: function (ms) { return 'Not checked yet: ' + ms + '.'; },
+  /* The i on every P&L line (24 Dec 2026, v14) */
+  stRestPlain: 'All other costs',
+  brHead: function (per) { return 'What it is made of, ' + per; },
+  brLinesHead: function (per) { return 'The lines inside it, ' + per; },
+  brSub: function (m, of, s) { return (m === of ? 'every month' : 'in ' + m + ' of ' + of + ' months') + (s ? ' · ' + s + ' of the line' : ''); },
+  brShare: function (s) { return s ? s + ' of the line' : ''; },
+  brRest: function (n) { return 'Everything else (' + n + ' more)'; },
+  brDiffPrefix: 'Difference:',
+  brFixSub: function (ms) { return ms + ': the office’s monthly statement and its ledger split this amount differently between lines. The line uses the statement’s figure.'; },
+  brTotal: 'Total',
+  brMatches: 'This adds up to the line, to the cent.',
+  brGap: function (line, parts) { return 'Check: the line shows ' + line + ' for these months, but its parts add up to ' + parts + '.'; },
+  brMissing: function (ms) { return 'Not broken down yet: ' + ms + '.'; },
+  brSource: function (n) { return 'From the office’s general ledgers, ' + n + (n === 1 ? ' month' : ' months') + ', read line by line.'; },
+  brNoName: 'No name in the ledger',
+  /* Year-end payments (24 Dec 2026, v14) */
+  yeHead: 'Year-end payments',
+  yeColYear: 'Year',
+  yeMomNote: 'Mom’s year-end payment from each partnership. Year = the business year ending 30 September; the office’s sheet for each is dated in mid-December. – means no sheet for that year is on file.',
+  yeAllBtn: 'Every partner’s year-end payments',
+  yeTitle: 'Year-end payments, every partner',
+  yeIntro: 'What each partner gets from each partnership’s year-end payment, to the cent, from the office’s distribution sheets. Tap a year.',
+  yeNone: 'No year-end sheets are in the book yet.',
+  yeNoSheet: function (y) { return 'No sheet for ' + y + ' is on file.'; },
+  yeRateLine: function (rate, net, total) { return 'Year-end payment to all partners: ' + total + ', which is ' + rate + ' of the year’s net income of ' + net + '.'; },
+  yeTotalLine: function (total) { return 'Year-end payment to all partners: ' + total + '.'; },
+  yeSheetDate: function (d) { return 'Sheet dated ' + d + '.'; },
+  yeShare: function (s) { return s + ' share'; },
+  yeHeld: function (w, a) { return w + ' withheld for non-Hawaii residents, ' + a + ' after withholding'; },
+  yeHeldTotal: function (w) { return w + ' withheld in all'; },
+  yeAllPartners: 'All partners',
+  yeGP: 'General partner', yeMomTag: 'Mom',
+  yeSource: function (s) { return 'From the office’s sheets: ' + s + '.'; },
   on: 'On', off: 'Off',
   tenantsTitle: 'Tenants',
   tenantsIntro: function (m) { return 'One card per rented unit, from the rent roll of ' + m + '. Tap a card for the tenant’s details.'; },
@@ -2276,7 +2322,7 @@ var ICON = {
 };
 function icon(k, s, w) { return '<svg width="' + (s || 24) + '" height="' + (s || 24) + '" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="' + (w || 1.7) + '" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' + ICON[k] + '</svg>'; }
 var TAB_ORDER = ['start', 'mom', 'tenants', 'requests', 'settings'];
-var TAB_OF = { start: 'start', pl: 'start', result: 'start', month: 'mom', mom: 'mom', money: 'mom', earned: 'mom', bank: 'mom', history: 'mom',
+var TAB_OF = { start: 'start', pl: 'start', result: 'start', month: 'mom', mom: 'mom', money: 'mom', earned: 'mom', bank: 'mom', history: 'mom', yearend: 'mom',
   tenants: 'tenants', tenant: 'tenants', leases: 'tenants', partnership: 'tenants', building: 'tenants', other: 'tenants',
   requests: 'requests', maintenance: 'requests', repairs: 'requests', emails: 'requests', settings: 'settings', people: 'settings' };
 function tabOf(screen) { return TAB_OF[screen] || 'start'; }
@@ -2375,6 +2421,7 @@ screens.start = function () {
   var rm = latestRentMonth(), both = commonReportMonths(), mk = both[both.length - 1] || '', pk = both[both.length - 2] || '';
   var ps = partnerships();
   var h = appBar(true, YS.homeSub(mk ? shortMonthYear(mk) : '', rrDayLabel(rm)));
+  h += needsYouLine();
 
   // Dual profit heroes, one per partnership, from the newest monthly report.
   // Tapping a card shows why its number is what it is (screens.result); with no report yet it opens the buildings screen.
@@ -2395,6 +2442,9 @@ screens.start = function () {
     h += '</button>';
   });
   h += '</div>';
+
+  // New this week (her yes, 10 Dec 2026): every note dated in the last 7 days, newest first; Notable/Info left out.
+  h += newThisWeek() + behindPanel(rm) + comingUp(rm);
 
   // Mom's payments
   h += secHead(YS.momsPayments, 'mom', YS.momHub);
@@ -2443,6 +2493,63 @@ screens.start = function () {
   h += '<p class="yfoot">' + esc(YS.foot(rm ? fmtDate(rm + '-01') : '')) + '</p>';
   return h;
 };
+function newThisWeek() {
+  var t = dayNo(BOOK.today);
+  var rows = newestFirst(BOOK.notes.filter(function (r) {
+    var d = dayNo(r[COL.nt.date]);
+    return d !== null && t !== null && t - d <= 7 && t - d >= 0 && !same(r[COL.nt.topic], YS.notableTopic) && !same(r[COL.nt.topic], YS.infoTopic);
+  }), COL.nt.date);
+  var h = '<div class="ysec"><h2>New this week</h2></div><div class="ypanel" style="padding:4px 14px">';
+  if (!rows.length) h += '<p class="line soft">No new notes in the last 7 days.</p>';
+  rows.forEach(function (r) {
+    var where = [txt(r[COL.nt.partnership]), txt(r[COL.nt.building]), txt(r[COL.nt.unit])].filter(function (x) { return x; }).join(' · ');
+    var full = txt(r[COL.nt.note]), short = full.length > 160 ? full.slice(0, 157) + '…' : full;
+    h += '<details style="border-bottom:1px solid var(--cardBorder);padding:8px 0"><summary class="line"><strong>' + esc(txt(r[COL.nt.topic])) + '</strong>' + (where ? ' · ' + esc(where) : '') + ' <span class="soft">(' + esc(fmtDate(r[COL.nt.date])) + ')</span><br>' + esc(short) + '</summary>' +
+      (full.length > 160 ? '<p class="line">' + esc(full) + '</p>' : '') + '</details>';
+  });
+  return h + '</div>';
+}
+/* Weekly panels (her yes, 10 Dec 2026). The words come from the book's Notes tab:
+   Topic "Needs you" (dated in the last 7 days) fills the top line; Topic "Watch" names a tenant (Note = tenant name) to list first. */
+function notesDated(topic, days) {
+  var t = dayNo(BOOK.today);
+  return newestFirst(BOOK.notes.filter(function (r) { var d = dayNo(r[COL.nt.date]); return same(r[COL.nt.topic], topic) && d !== null && t !== null && t - d <= days && t - d >= 0; }), COL.nt.date);
+}
+function needsYouLine() {
+  var rows = notesDated('Needs you', 7);
+  var h = '<div class="ypanel" style="padding:10px 14px;margin-top:8px"><p class="line"><strong>Needs you: </strong>';
+  if (!rows.length) return h + 'nothing this week.</p></div>';
+  return h + '</p><ul>' + rows.map(function (r) { return '<li>' + esc(txt(r[COL.nt.note])) + ' <span class="soft">(' + esc(fmtDate(r[COL.nt.date])) + ')</span></li>'; }).join('') + '</ul></div>';
+}
+function behindPanel(rm) {
+  var watch = BOOK.notes.filter(function (r) { return same(r[COL.nt.topic], 'Watch'); }).map(function (r) { return txt(r[COL.nt.note]).toLowerCase(); });
+  var by = {};
+  units(rm).forEach(function (r) {
+    var a = num(r[COL.rr.behind]); if (!(a > 0)) return;
+    var k = txt(r[COL.rr.tenant]); if (!by[k]) by[k] = { t: k, amt: 0, places: [] };
+    by[k].amt += a; by[k].places.push(shortPlace(r[COL.rr.building], r[COL.rr.unit]));
+  });
+  var list = Object.keys(by).map(function (k) { var o = by[k]; o.w = watch.some(function (w) { return w && o.t.toLowerCase().indexOf(w) >= 0; }); return o; })
+    .sort(function (a, c) { return (c.w - a.w) || (c.amt - a.amt); });
+  var h = '<div class="ysec"><h2>Tenants behind</h2></div><div class="ypanel" style="padding:4px 14px">';
+  if (!list.length) return h + '<p class="line soft">No tenant is behind on the newest rent roll.</p></div>';
+  list.slice(0, 8).forEach(function (o) { h += '<p class="line">' + (o.w ? '<span class="ychip w">watch</span> ' : '') + esc(o.t) + ' · ' + esc(o.places.join(', ')) + ' · <span class="num w">' + money(o.amt) + '</span></p>'; });
+  if (list.length > 8) h += '<p class="line soft">+ ' + (list.length - 8) + ' more on the Buildings screens.</p>';
+  return h + '<p class="src">' + esc('From the rent roll of ' + fmtDate(rm + '-01') + '; payments since then are in "New this week".') + '</p></div>';
+}
+function comingUp(rm) {
+  var t0 = dayNo(BOOK.today), t2 = dayNoPlusMonths(BOOK.today, 2), items = [];
+  units(rm).forEach(function (r) {
+    var d = dayNo(r[COL.rr.leaseEnds]);
+    if (same(r[COL.rr.status], STRINGS.statusOccupied) && d !== null && d >= t0 && d <= t2) items.push({ d: txt(r[COL.rr.leaseEnds]), s: 'Lease ends: ' + txt(r[COL.rr.tenant]) + ' · ' + shortPlace(r[COL.rr.building], r[COL.rr.unit]) });
+  });
+  notesDated('Coming up', 30).forEach(function (r) { items.push({ d: txt(r[COL.nt.date]), s: txt(r[COL.nt.note]), note: true }); });
+  var h = '<div class="ysec"><h2>Coming up</h2></div><div class="ypanel" style="padding:4px 14px">';
+  if (!items.length) return h + '<p class="line soft">Nothing in the next two months.</p></div>';
+  items.sort(function (a, c) { return a.d.localeCompare(c.d); });
+  items.forEach(function (i) { h += '<p class="line">' + (i.note ? '' : '<strong>' + esc(fmtDate(i.d)) + '</strong> · ') + esc(i.s) + '</p>'; });
+  return h + '</div>';
+}
 function requestRow(r) {
   var d = daysBetween(r[COL.rp.raised], BOOK.today), st = txt(r[COL.rp.status]);
   var chip = d > 30 ? '<span class="ychip w">' + esc(YS.chipOld) + '</span>' : d <= 7 ? '<span class="ychip">' + esc(YS.chipNew) + '</span>' : '<span class="ychip">' + esc((STRINGS.showRepairStatus[st] || st).toLowerCase()) + '</span>';
@@ -2474,7 +2581,7 @@ var OTHER_COST = 'Other cost: ';
 function notableFor(p, mk) { return BOOK.notes.filter(function (n) { return same(n[COL.nt.topic], YS.notableTopic) && same(n[COL.nt.partnership], p) && monthKey(n[COL.nt.date]) === mk; })[0] || null; }
 function infoText(key) { var n = BOOK.notes.filter(function (x) { return same(x[COL.nt.topic], YS.infoTopic) && same(x[COL.nt.building], key); })[0]; return n ? txt(n[COL.nt.note]) : ''; }
 function boxAttrs(key) { return ' type="button" data-act="box" data-arg="' + esc(key) + '" aria-expanded="' + (state.openBox === key ? 'true' : 'false') + '"'; }
-function infoBtn(key, where, label) { return infoText(key) ? '<button class="yb yinfo"' + boxAttrs('i|' + where + '|' + key) + ' aria-label="' + esc(YS.infoAria(label)) + '">i</button>' : ''; }
+function infoBtn(key, where, label, force) { return force || infoText(key) ? '<button class="yb yinfo"' + boxAttrs('i|' + where + '|' + key) + ' aria-label="' + esc(YS.infoAria(label)) + '">i</button>' : ''; }
 function infoIsOpen(key, where) { return state.openBox === 'i|' + where + '|' + key; }
 /* Details text: a line ending " · $1,234.56" is a figure line; "Total · $..." closes the list; anything else is a sentence. */
 function detailLines(text) {
@@ -2526,6 +2633,72 @@ function toggleBox(el, key) {
   for (var k = 0; k < all.length; k++) { if (all[k].getAttribute('data-arg') === key) { window.scrollBy(0, all[k].getBoundingClientRect().top - top); try { all[k].focus({ preventScroll: true }); } catch (e) { /* older browsers */ } break; } }
 }
 
+/* ---------------- What each P&L line is made of: the i on every line (24 Dec 2026, v14) ----------------
+   Words: the book's Notes tab, Topic "Info", Building = the line's key (for an other-cost line, its "Other cost: ..." column name).
+   Figures: the book's "Cost detail" tab, one row per month, partnership, line and payee, taken from the office's general ledgers and
+   adding to the Monthly reports figure to the cent; a "Difference: ..." row carries any amount the office's statement and its ledger
+   put on different lines. The data piece gives payees' names only to the accounts I'Ling chose; others get general words instead.
+   The total lines (money in, money out, all other costs) are broken down from the Monthly reports figures themselves. */
+var LINE_COL = { rent: 'rent', mini: 'mini', other: 'other', repairs: 'repairs', fees: 'fees', office: 'officeRent' };
+var BREAK_TOP = 12;
+function lineCol(info) { return info.indexOf(OTHER_COST) === 0 ? info : LINE_COL[info] ? COL.mr[LINE_COL[info]] : ''; }
+/* Cost detail rows: one per partnership, line and payee; one column per month, headed yyyy-MM (blank = nothing that month). */
+function detailFor(p, months, col) { return BOOK.costDetail.filter(function (r) { return same(r[COL.cd.partnership], p) && same(r[COL.cd.line], col) && months.some(function (k) { return !isBlank(r[k]); }); }); }
+function periodLabel(ms) { var s = ms.slice().sort(); return s.length === 1 ? shortMonthYear(s[0]) : shortMonthYear(s[0]) + ' – ' + shortMonthYear(s[s.length - 1]); }
+function shareOf(c, t) { return t ? Math.round(c * 1000 / t) / 10 + '%' : ''; }
+function partsFor(p, months, info) {
+  var cs = months.map(function (k) { var r = reportAt(p, k); return r ? repC(r) : null; }).filter(Boolean);
+  var tot = function (k) { var t = 0; for (var i = 0; i < cs.length; i++) { if (cs[i][k] === null) return null; t += cs[i][k]; } return t; };
+  if (info === 'money in') return [[YS.stRent, tot('rent')], [YS.stMini, tot('mini')], [YS.stOther, tot('other')]];
+  if (info === 'money out') return [[YS.stRepairs, tot('repairs')], [YS.stFees, tot('fees')], [YS.stOffice, tot('office')], [YS.stRestPlain, tot('rest')]];
+  if (info === 'rest') return otherCostNames(p, months).map(function (n) { var t = 0; months.forEach(function (k) { var v = cellC(reportAt(p, k), OTHER_COST + n); if (v !== null) t += v; }); return [n, t]; });
+  return null;
+}
+function hasBreakdown(p, months, info) {
+  if (info === 'result') return false;
+  if (info === 'money in' || info === 'money out' || info === 'rest') return true;
+  var col = lineCol(info); return !!col && detailFor(p, months, col).length > 0;
+}
+function breakdownHtml(p, months, info) {
+  var h = '', parts = partsFor(p, months, info);
+  if (parts) {
+    parts = parts.filter(function (x) { return x[1] !== null && x[1] !== 0; }).sort(function (a, b) { return Math.abs(b[1]) - Math.abs(a[1]); });
+    if (!parts.length) return '';
+    var t = parts.reduce(function (a, x) { return a + x[1]; }, 0);
+    h += '<h4>' + esc(YS.brLinesHead(periodLabel(months))) + '</h4>';
+    parts.forEach(function (x) { h += drillLine(esc(x[0]), exactC(x[1]), esc(YS.brShare(shareOf(x[1], t)))); });
+    return '<div class="ydrill ybreak">' + h + drillLine(esc(YS.brTotal), exactC(t), '', 'ydtotal') + '</div>';
+  }
+  var col = lineCol(info); if (!col) return '';
+  var rows = detailFor(p, months, col); if (!rows.length) return '';
+  var covered = months.filter(function (k) { return rows.some(function (r) { return !isBlank(r[k]); }); }).sort();
+  var missing = months.filter(function (k) { var v = cellC(reportAt(p, k), col); return covered.indexOf(k) === -1 && v !== null && v !== 0; });
+  var by = {}, order = [];
+  rows.forEach(function (r) {
+    var n = txt(r[COL.cd.paidTo]) || YS.brNoName;
+    if (!by[n]) { by[n] = { n: n, c: 0, m: {} }; order.push(n); }
+    covered.forEach(function (k) { if (isBlank(r[k])) return; var c = Math.round(num(r[k]) * 100); by[n].c += c; if (c) by[n].m[k] = 1; });
+  });
+  var all = order.map(function (n) { return by[n]; }), total = all.reduce(function (a, x) { return a + x.c; }, 0);
+  var isFix = function (x) { return x.n.indexOf(YS.brDiffPrefix) === 0; };
+  var named = all.filter(function (x) { return !isFix(x); }).sort(function (a, b) { return Math.abs(b.c) - Math.abs(a.c); });
+  var top = named.slice(0, BREAK_TOP), more = named.slice(BREAK_TOP);
+  h += '<h4>' + esc(YS.brHead(periodLabel(covered))) + '</h4>';
+  top.forEach(function (x) { h += drillLine(esc(x.n), exactC(x.c), esc(YS.brSub(Object.keys(x.m).length, covered.length, shareOf(x.c, total)))); });
+  if (more.length) {
+    var mc = more.reduce(function (a, x) { return a + x.c; }, 0);
+    h += drillLine(esc(YS.brRest(more.length)), exactC(mc), esc(YS.brShare(shareOf(mc, total))));
+  }
+  all.filter(isFix).forEach(function (x) { h += drillLine(esc(x.n), exactC(x.c), esc(YS.brFixSub(Object.keys(x.m).sort().map(shortMonthYear).join(', '))), 'ydfix'); });
+  h += drillLine(esc(YS.brTotal), exactC(total), '', 'ydtotal');
+  var line = 0; covered.forEach(function (k) { var v = cellC(reportAt(p, k), col); if (v !== null) line += v; });
+  h += line === total ? '<p class="ydnote soft">' + esc(YS.brMatches) + '</p>' : '<p class="warn">' + esc(YS.brGap(moneyExact(line / 100), moneyExact(total / 100))) + '</p>';
+  if (missing.length) h += '<p class="ydnote soft">' + esc(YS.brMissing(missing.slice().sort().map(shortMonthYear).join(', '))) + '</p>';
+  h += '<p class="src">' + esc(YS.brSource(covered.length)) + nc(rows) + '</p>';
+  return '<div class="ydrill ybreak">' + h + '</div>';
+}
+function infoBoxHtml(p, months, info) { var t = infoText(info); return (t ? '<div class="yinfobox">' + esc(t) + '</div>' : '') + breakdownHtml(p, months, info); }
+
 /* ---------------- Why the Home number is what it is (tap a card) ----------------
    arg = 'Partnership|yyyy-MM': the same month and the same earlier report the card used. */
 screens.result = function (arg) {
@@ -2567,14 +2740,18 @@ function statement(p, months) {
   var allZero = function (k) { return cs.every(function (c) { return !c || c[k] === 0; }); };
   var where = 'st' + p, costNames = otherCostNames(p, months), costKey = 'c|' + p;
   var row = function (label, k, total, colour, info, labelHtml) {
-    return '<tr' + (total ? ' class="total"' : '') + '><td>' + (labelHtml || esc(label)) + infoBtn(info, where, label) + '</td>' + cs.map(function (c) {
+    return '<tr' + (total ? ' class="total"' : '') + '><td>' + (labelHtml || esc(label)) + infoBtn(info, where, label, hasBreakdown(p, months, info)) + '</td>' + cs.map(function (c) {
       var v = c ? c[k] : null, cls = colour && c && v !== null ? (v < 0 ? ' warn' : ' good') : '';
       return '<td class="num' + cls + '">' + (c ? exactC(v) : '–') + '</td>';
-    }).join('') + '</tr>' + (infoIsOpen(info, where) ? '<tr class="ydrow"><td colspan="' + (months.length + 1) + '"><div class="ydstick"><div class="yinfobox">' + esc(infoText(info)) + '</div></div></td></tr>' : '');
+    }).join('') + '</tr>' + (infoIsOpen(info, where) ? '<tr class="ydrow"><td colspan="' + (months.length + 1) + '"><div class="ydstick">' + infoBoxHtml(p, months, info) + '</div></td></tr>' : '');
   };
-  var restLabel = costNames.length ? '<button class="yb ycost"' + boxAttrs(costKey) + '>' + esc(YS.stRest) + '<span class="ydchev" aria-hidden="true"></span></button>' : '';
-  var costRows = state.openBox !== costKey ? '' : costNames.map(function (n) {
-    return '<tr class="ycostline"><td>' + esc(n) + '</td>' + months.map(function (k) { var v = cellC(reportAt(p, k), OTHER_COST + n); return '<td class="num">' + (v === null ? '–' : exactC(v)) + '</td>'; }).join('') + '</tr>';
+  // The other-cost list stays open while one of its own i boxes is open (v14).
+  var costOpen = state.openBox === costKey || String(state.openBox || '').indexOf('i|' + where + '|' + OTHER_COST) === 0;
+  var restLabel = costNames.length ? '<button class="yb ycost" type="button" data-act="box" data-arg="' + esc(costKey) + '" aria-expanded="' + (costOpen ? 'true' : 'false') + '">' + esc(YS.stRest) + '<span class="ydchev" aria-hidden="true"></span></button>' : '';
+  var costRows = !costOpen ? '' : costNames.map(function (n) {
+    var key = OTHER_COST + n;
+    return '<tr class="ycostline"><td>' + esc(n) + infoBtn(key, where, n, hasBreakdown(p, months, key)) + '</td>' + months.map(function (k) { var v = cellC(reportAt(p, k), OTHER_COST + n); return '<td class="num">' + (v === null ? '–' : exactC(v)) + '</td>'; }).join('') + '</tr>' +
+      (infoIsOpen(key, where) ? '<tr class="ydrow"><td colspan="' + (months.length + 1) + '"><div class="ydstick">' + infoBoxHtml(p, months, key) + '</div></td></tr>' : '');
   }).join('');
   var sec = function (label) { return '<tr class="ystsec"><td>' + esc(label) + '</td><td colspan="' + months.length + '"></td></tr>'; };
   var h = '<div class="tablewrap ystmt"><table><thead><tr><th></th>' + months.map(function (k) { return '<th class="num">' + esc(shortMonthYear(k)) + '</th>'; }).join('') + '</tr></thead><tbody>';
@@ -2622,6 +2799,7 @@ screens.mom = function () {
   h += '<h2>' + esc(YS.byMonth) + '</h2>' + paymentTable(6) + '<p class="soft ysmall">' + esc(YS.byMonthNote) + '</p>';
   h += paymentCard(STRINGS.cardLastPayment, receivedPayments(), true, STRINGS.noPaymentYet);
   h += paymentCard(STRINGS.cardNextPayment, nextPaymentRows(), false, STRINGS.noPaymentExpected);
+  h += momYearEndTable();
   h += noteCard(newestNote(function (r) { return same(r[COL.nt.topic], COL.topicMoney); }), STRINGS.noteHeading);
   h += '<h2>' + esc(YS.moreMoney) + '</h2>';
   h += '<button data-go="month">' + esc(YS.thisMonthFull) + '</button>';
@@ -2630,6 +2808,52 @@ screens.mom = function () {
   h += '<button data-go="bank">' + esc(SCREENS.bank) + '</button>';
   h += '<button data-go="history">' + esc(SCREENS.history) + '</button>';
   return h;
+};
+
+/* ---------------- Year-end payments (24 Dec 2026, v14) ----------------
+   The book's "Year-end distributions" tab: one row per partner per year-end sheet, as the office's sheet shows it. */
+function yeYears() { return uniq(BOOK.yearEnd.map(function (r) { return txt(r[COL.ye.year]); })).sort().reverse(); }
+function yeRows(y, p) { return BOOK.yearEnd.filter(function (r) { return txt(r[COL.ye.year]) === y && same(r[COL.ye.partnership], p); }); }
+function centsOf(v) { return Math.round(num(v) * 100); }
+/* The payout rate as the sheet writes it: '70%' as typed, or 0.7 once the Sheet has read it as a percentage. */
+function rateText(v) { var t = txt(v); if (!t || /%$/.test(t)) return t; var n = num(v); return isFinite(n) ? Math.round((n <= 1 ? n * 100 : n) * 1000) / 1000 + '%' : t; }
+function momYearEndTable() {
+  var ps = partnerships(), years = yeYears().filter(function (y) { return BOOK.yearEnd.some(function (r) { return txt(r[COL.ye.year]) === y && isYes(r[COL.ye.mom]); }); });
+  if (!years.length) return '';
+  var cols = 'grid-template-columns:0.8fr ' + ps.map(function () { return '1.1fr'; }).join(' ') + ' 1.2fr';
+  var h = '<h2>' + esc(YS.yeHead) + '</h2><div class="ypanel ypay"><div class="yrow yhead" style="' + cols + '"><span>' + esc(YS.yeColYear) + '</span>' + ps.map(function (p) { return '<span>' + esc(p.replace(/^Partnership\s+/i, '')) + '</span>'; }).join('') + '<span>' + esc(YS.colTotal) + '</span></div>';
+  years.forEach(function (y) {
+    var t = 0, seen = [];
+    var cells = ps.map(function (p) { var m = yeRows(y, p).filter(function (r) { return isYes(r[COL.ye.mom]); })[0]; if (!m) return '<span class="soft">–</span>'; seen.push(m); t += centsOf(m[COL.ye.amount]); return '<span>' + esc(money(num(m[COL.ye.amount]))) + '</span>'; });
+    h += '<div class="yrow num" style="' + cols + '"><span>' + esc(y) + nc(seen) + '</span>' + cells.join('') + '<span>' + esc(money(t / 100)) + '</span></div>';
+  });
+  return h + '</div><p class="soft ysmall">' + esc(YS.yeMomNote) + '</p><button data-go="yearend">' + esc(YS.yeAllBtn) + '</button>';
+}
+screens.yearend = function () {
+  var years = yeYears(), y = years.indexOf(txt(state.yeYear)) !== -1 ? txt(state.yeYear) : (years[0] || '');
+  var h = header(YS.yeTitle, YS.yeIntro);
+  if (!y) return h + '<p>' + esc(YS.yeNone) + '</p>' + footer();
+  h += '<div class="chips ychips">' + years.map(function (x) { return chip('ye', x, x, x === y); }).join('') + '</div>';
+  var srcs = [];
+  partnerships().forEach(function (p) {
+    var rows = yeRows(y, p);
+    h += '<h2>' + esc(p) + '</h2>';
+    if (!rows.length) { h += '<p class="soft">' + esc(YS.yeNoSheet(y)) + '</p>'; return; }
+    var f = rows[0], total = rows.reduce(function (a, r) { return a + centsOf(r[COL.ye.amount]); }, 0), held = rows.reduce(function (a, r) { return a + centsOf(r[COL.ye.withheld]); }, 0);
+    var rate = rateText(f[COL.ye.rate]);
+    h += '<p class="line">' + esc((rate && !isBlank(f[COL.ye.net]) ? YS.yeRateLine(rate, moneyExact(num(f[COL.ye.net])), moneyExact(total / 100)) : YS.yeTotalLine(moneyExact(total / 100))) + ' ' + YS.yeSheetDate(fmtDate(f[COL.ye.date]))) + nc(rows) + '</p>';
+    h += '<div class="card yyecard">';
+    rows.forEach(function (r) {
+      var w = centsOf(r[COL.ye.withheld]), mom = isYes(r[COL.ye.mom]);
+      var sub = YS.yeShare(num(r[COL.ye.share]).toFixed(5) + '%') + (w ? ' · ' + YS.yeHeld(moneyExact(w / 100), moneyExact(num(r[COL.ye.after]))) : '') + (txt(r[COL.ye.note]) ? ' · ' + txt(r[COL.ye.note]) : '');
+      var name = esc(r[COL.ye.partner]) + (isYes(r[COL.ye.gp]) ? ' <span class="ytag">' + esc(YS.yeGP) + '</span>' : '') + (mom ? ' <span class="ytag">' + esc(YS.yeMomTag) + '</span>' : '');
+      h += drillLine(name, esc(moneyExact(num(r[COL.ye.amount]))), esc(sub), mom ? 'ymomline' : '');
+      var s = txt(r[COL.ye.source]); if (s && srcs.indexOf(s) === -1) srcs.push(s);
+    });
+    h += drillLine(esc(YS.yeAllPartners), esc(moneyExact(total / 100)), held ? esc(YS.yeHeldTotal(moneyExact(held / 100))) : '', 'ydtotal') + '</div>';
+  });
+  if (srcs.length) h += numbersBlock('<p class="src">' + esc(YS.yeSource(srcs.join('; '))) + '</p>');
+  return h + footer();
 };
 
 /* ---------------- Tenants ---------------- */
